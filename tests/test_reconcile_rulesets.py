@@ -477,12 +477,6 @@ class TestErrors:
 # --------------------------------------------------------------------------
 
 class TestFindings:
-    @pytest.mark.xfail(strict=True, reason=(
-        "FINDING: Step 1 ignores delete_ruleset()'s return value and sets "
-        "cors=None. If that DELETE fails and the file write then fails, "
-        "org-codeowner-review stays on a repo with no auto-approve caller "
-        "(the deadlock-prone state the docs forbid) while the report says "
-        "FLOOR and the run exits 0."))
     def test_step1_delete_failure_is_reported(self, rr, fake, monkeypatch,
                                               capsys):
         wire(rr, fake, monkeypatch)
@@ -492,10 +486,6 @@ class TestFindings:
         assert fake.ruleset_by_name("app", "org-codeowner-review") is not None
         assert rows["app"][0] in ("BLOCKED", "error") and code == 1
 
-    @pytest.mark.xfail(strict=True, reason=(
-        "FINDING: find_ruleset() never checks the per-ruleset GET; a "
-        "transient failure raises JSONDecodeError and aborts the whole org "
-        "run instead of producing an error row."))
     def test_ruleset_detail_failure_is_error_row(self, rr, fake, monkeypatch,
                                                  capsys):
         wire(rr, fake, monkeypatch)

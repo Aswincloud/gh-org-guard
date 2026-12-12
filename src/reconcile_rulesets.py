@@ -220,12 +220,24 @@ def skip_reason(repo):
 
 
 def find_ruleset(repo, name):
+    """(ruleset, None), (None, None) when absent, or (None, error). A failed or
+    malformed read is an error for THIS repo only; it must not abort the run."""
     r = gh(f"repos/{ORG}/{repo}/rulesets")
     if r.returncode != 0:
-        return None, r.stderr.strip()
-    for rs_ in json.loads(r.stdout or "[]"):
+        return None, r.stderr.strip() or "ruleset list failed"
+    try:
+        listing = json.loads(r.stdout or "[]")
+    except ValueError:
+        return None, "unreadable ruleset list"
+    for rs_ in listing:
         if rs_.get("name") == name:
-            return json.loads(gh(f"repos/{ORG}/{repo}/rulesets/{rs_['id']}").stdout), None
+            d = gh(f"repos/{ORG}/{repo}/rulesets/{rs_['id']}")
+            if d.returncode != 0:
+                return None, d.stderr.strip() or f"reading {name} failed"
+            try:
+                return json.loads(d.stdout), None
+            except ValueError:
+                return None, f"unreadable {name}"
     return None, None
 
 
@@ -397,7 +409,14 @@ def main():
         co_ok = any(has_file(name, p, branch) for p in CODEOWNERS_PATHS)
         caller_ok = has_file(name, CALLER_PATH, branch)
         if (not co_ok or not caller_ok) and cors is not None and not DRY_RUN:
-            delete_ruleset(name, cors)
+            problem = delete_ruleset(name, cors)
+            if problem:
+                # The review gate is still up and a file is missing: exactly the
+                # deadlock-prone state this ordering exists to avoid. Report it
+                # (non-zero exit) instead of carrying on as if it were gone.
+                c["blocked"] += 1
+                rows.append((name, "BLOCKED", f"can't drop {CODEOWNER_RS}: {problem}"[:70]))
+                continue
             cors = None
 
         co_ok, caller_ok, fnote = ensure_files(name, branch, tmpl_co, tmpl_caller)
